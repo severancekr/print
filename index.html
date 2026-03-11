@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>문서 인쇄 / PDF 저장</title>
+  <style>
+    body { font-family: "Malgun Gothic", sans-serif; background: #e2e8f0; padding: 20px; display: flex; flex-direction: column; align-items: center; }
+    .doc-container { max-width: 700px; width: 100%; background: #fff; margin: auto; padding: 40px; border: 1px solid #cbd5e1; box-shadow: 0 4px 10px rgba(0,0,0,0.1); }
+    .doc-header { text-align: center; font-size: 28px; font-weight: 900; text-decoration: underline; margin-bottom: 20px; letter-spacing: 5px; }
+    .clear { clear: both; }
+    .info-table { width: 100%; border-collapse: collapse; margin-bottom: 20px; font-size: 15px; }
+    .info-table th, .info-table td { border: 1px solid #000; padding: 12px; }
+    .info-table th { background: #f8fafc; width: 25%; font-weight: bold; }
+    .declaration { font-size: 15px; margin: 40px 0; text-align: center; font-weight: bold; line-height: 1.8; }
+    .footer-sign { text-align: center; margin-top: 50px; font-size: 16px; font-weight: bold; }
+    
+    .loading-text { font-size: 20px; font-weight: bold; color: #006670; margin-top: 50px; }
+    
+    @media print { 
+      body { background: #fff; padding: 0; } 
+      .doc-container { box-shadow: none; border: none; padding: 0; } 
+      .no-print { display: none !important; } 
+    }
+  </style>
+</head>
+<body>
+  <div id="printBtnArea" style="text-align:center; margin-bottom: 20px; display: none;" class="no-print">
+    <button onclick="window.print()" style="padding: 12px 25px; background: #006670; color: #fff; border: none; border-radius: 8px; font-size: 16px; cursor: pointer; font-weight: bold; box-shadow: 0 4px 6px rgba(0,0,0,0.2);">🖨️ PDF 저장 / 프린트하기</button>
+  </div>
+  
+  <div id="loading" class="loading-text">서버에서 안전하게 문서를 불러오는 중입니다...</div>
+  <div id="docArea" class="doc-container" style="display: none;"></div>
+
+  <script>
+    async function loadData() {
+      const urlParams = new URLSearchParams(window.location.search);
+      const uuid = urlParams.get('uuid');
+      const gasUrl = urlParams.get('gasUrl');
+      
+      if (!uuid || !gasUrl) {
+        document.getElementById('loading').innerText = "잘못된 접근이거나 데이터가 없습니다.";
+        return;
+      }
+      
+      try {
+        const fetchUrl = gasUrl + '?action=getPrintData&uuid=' + uuid;
+        const response = await fetch(fetchUrl);
+        const data = await response.json();
+        
+        if (data.result === 'success') {
+          document.getElementById('loading').style.display = 'none';
+          document.getElementById('printBtnArea').style.display = 'block';
+          
+          const docArea = document.getElementById('docArea');
+          docArea.style.display = 'block';
+          
+          let typeLabel = data.sheetName === "훈련계" ? "훈련종류" : "휴가종류";
+          let timeLabel = data.sheetName === "훈련계" ? "훈련시간" : "비상연락처";
+          let durationLabel = data.sheetName === "훈련계" ? "훈련기간" : "휴가기간";
+          let formattedTime = data.sheetName === "훈련계" ? data.contact.replace(/\n/g, "<br>") : data.contact; 
+
+          docArea.innerHTML = `
+            <div class="doc-header">${data.docTitle}</div>
+            ${data.html}
+            <h3 style="margin-bottom: 10px;">■ 인적 사항</h3>
+            <table class="info-table">
+              <tr><th>소 속</th><td>${data.dept}</td></tr>
+              <tr><th>성 명</th><td>${data.worker}</td></tr>
+              <tr><th>직 위</th><td>${data.position}</td></tr>
+              <tr><th>사 번</th><td>${data.empId}</td></tr>
+              <tr><th>${typeLabel}</th><td>${data.leaveType}</td></tr>
+            </table>
+            <h3 style="margin-bottom: 10px;">■ 세부 내용</h3>
+            <table class="info-table">
+              <tr><th>${durationLabel}</th><td style="font-weight:bold;">${data.duration}</td></tr>
+              <tr><th>${timeLabel}</th><td>${formattedTime}</td></tr>
+            </table>
+            <div class="declaration">상기 내용과 같이 ${data.docTitle}을 제출하오니<br>결재하여 주시기 바랍니다.</div>
+            <div class="footer-sign">
+              ${formatKoreanDate(data.createDate)}<br><br>
+              본인 : ${data.worker} &nbsp;(인)
+            </div>
+            <div style="text-align:center; margin-top:30px;">
+              <img src="https://raw.githubusercontent.com/severancekr/downlod/main/%EB%8D%94%EC%95%88%EC%A0%84%ED%95%9C%EC%84%B8%EC%83%81.png" style="max-height: 150px; width: auto;">
+            </div>
+          `;
+          document.title = `${data.worker}_${data.formType}`;
+        } else {
+          document.getElementById('loading').innerText = "결재 문서 조회 실패: " + data.message;
+        }
+      } catch(e) {
+        document.getElementById('loading').innerText = "서버 통신 오류가 발생했습니다.";
+      }
+    }
+
+    function formatKoreanDate(dateStr) {
+      if (!dateStr) return "";
+      const d = new Date(dateStr);
+      const dayNames = ['일', '월', '화', '수', '목', '금', '토'];
+      return d.getFullYear() + "년 " + (d.getMonth() + 1) + "월 " + d.getDate() + "일(" + dayNames[d.getDay()] + ")";
+    }
+    
+    window.onload = loadData;
+  </script>
+</body>
+</html>
