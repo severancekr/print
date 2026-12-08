@@ -16,7 +16,8 @@
     .footer-sign { text-align: center; margin-top: 50px; font-size: 16px; font-weight: bold; }
     
     .loading-text { font-size: 20px; font-weight: bold; color: #006670; margin-top: 50px; }
-    
+    .cert-page { margin-top: 40px; text-align: center; page-break-before: always; break-before: page; }
+
     @media print { 
       body { background: #fff; padding: 0; } 
       .doc-container { box-shadow: none; border: none; padding: 0; } 
@@ -33,18 +34,21 @@
   <div id="docArea" class="doc-container" style="display: none;"></div>
 
   <script>
+    // [인쇄 화면 버전 2026.12.08] 훈련 필증 표시(2쪽), 화면에 넣는 글자 escape, 서버 주소·문서번호 검사
     async function loadData() {
       const urlParams = new URLSearchParams(window.location.search);
       const uuid = urlParams.get('uuid');
       const gasUrl = urlParams.get('gasUrl');
       
-      if (!uuid || !gasUrl) {
+      // [보안] 문서번호는 영문·숫자만, 서버 주소는 구글 앱스스크립트 주소만 허용
+      const gasOk = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(gasUrl || '');
+      if (!uuid || !gasUrl || !gasOk || !/^[A-Za-z0-9_-]{6,64}$/.test(uuid)) {
         document.getElementById('loading').innerText = "잘못된 접근이거나 데이터가 없습니다.";
         return;
       }
-      
+
       try {
-        const fetchUrl = gasUrl + '?action=getPrintData&uuid=' + uuid;
+        const fetchUrl = gasUrl + '?action=getPrintData&uuid=' + encodeURIComponent(uuid);
         const response = await fetch(fetchUrl);
         const data = await response.json();
         
@@ -58,32 +62,45 @@
           let typeLabel = data.sheetName === "훈련계" ? "훈련종류" : "휴가종류";
           let timeLabel = data.sheetName === "훈련계" ? "훈련시간" : "비상연락처";
           let durationLabel = data.sheetName === "훈련계" ? "훈련기간" : "휴가기간";
-          let formattedTime = data.sheetName === "훈련계" ? data.contact.replace(/\n/g, "<br>") : data.contact; 
+          // 서버에서 받은 글자는 화면에 넣기 전에 반드시 escape (HTML 삽입 방지)
+          const esc = (v) => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+          let formattedTime = esc(data.contact).replace(/\n/g, "<br>");
+
+          // 훈련계 : 첨부한 훈련 필증을 PDF/인쇄 2쪽에 표시 (서버가 보낸 이미지 데이터만 허용)
+          let certHtml = '';
+          if (data.sheetName === "훈련계" && typeof data.certImg === 'string' && /^data:image\/(jpeg|png|gif|webp);base64,[A-Za-z0-9+\/=]+$/.test(data.certImg)) {
+            certHtml = `
+              <div class="cert-page">
+                <h3 style="margin-bottom: 10px;">■ 훈련 필증 (첨부)</h3>
+                <img src="${data.certImg}" style="max-width: 100%; border: 1px solid #cbd5e1;">
+              </div>`;
+          }
 
           docArea.innerHTML = `
-            <div class="doc-header">${data.docTitle}</div>
+            <div class="doc-header">${esc(data.docTitle)}</div>
             ${data.html}
             <h3 style="margin-bottom: 10px;">■ 인적 사항</h3>
             <table class="info-table">
-              <tr><th>소 속</th><td>${data.dept}</td></tr>
-              <tr><th>성 명</th><td>${data.worker}</td></tr>
-              <tr><th>직 위</th><td>${data.position}</td></tr>
-              <tr><th>사 번</th><td>${data.empId}</td></tr>
-              <tr><th>${typeLabel}</th><td>${data.leaveType}</td></tr>
+              <tr><th>소 속</th><td>${esc(data.dept)}</td></tr>
+              <tr><th>성 명</th><td>${esc(data.worker)}</td></tr>
+              <tr><th>직 위</th><td>${esc(data.position)}</td></tr>
+              <tr><th>사 번</th><td>${esc(data.empId)}</td></tr>
+              <tr><th>${typeLabel}</th><td>${esc(data.leaveType)}</td></tr>
             </table>
             <h3 style="margin-bottom: 10px;">■ 세부 내용</h3>
             <table class="info-table">
-              <tr><th>${durationLabel}</th><td style="font-weight:bold;">${data.duration}</td></tr>
+              <tr><th>${durationLabel}</th><td style="font-weight:bold;">${esc(data.duration)}</td></tr>
               <tr><th>${timeLabel}</th><td>${formattedTime}</td></tr>
             </table>
-            <div class="declaration">상기 내용과 같이 ${data.docTitle}을 제출하오니<br>결재하여 주시기 바랍니다.</div>
+            <div class="declaration">상기 내용과 같이 ${esc(data.docTitle)}을 제출하오니<br>결재하여 주시기 바랍니다.</div>
             <div class="footer-sign">
-              ${formatKoreanDate(data.createDate)}<br><br>
-              본인 : ${data.worker} &nbsp;(인)
+              ${esc(formatKoreanDate(data.createDate))}<br><br>
+              본인 : ${esc(data.worker)} &nbsp;(인)
             </div>
             <div style="text-align:center; margin-top:30px;">
               <img src="https://raw.githubusercontent.com/severancekr/downlod/main/%EB%8D%94%EC%95%88%EC%A0%84%ED%95%9C%EC%84%B8%EC%83%81.png" style="max-height: 150px; width: auto;">
             </div>
+            ${certHtml}
           `;
           document.title = `${data.worker}_${data.formType}`;
         } else {
